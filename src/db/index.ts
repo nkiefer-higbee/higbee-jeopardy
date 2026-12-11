@@ -8,23 +8,29 @@ const globalForDb = globalThis as unknown as {
 
 function createPool(): Pool {
   const connectionString =
+    process.env.NETLIFY_DATABASE_URL ??
     process.env.DATABASE_URL ??
     process.env.POSTGRES_URL ??
-    "postgresql://postgres:postgres@localhost:5432/higbee_quiz_show";
+    (process.env.NODE_ENV !== "production"
+      ? "postgresql://postgres:postgres@localhost:5432/higbee_quiz_show"
+      : undefined);
+
+  if (!connectionString) {
+    throw new Error(
+      "Missing database connection string: set NETLIFY_DATABASE_URL, DATABASE_URL, or POSTGRES_URL.",
+    );
+  }
 
   return new Pool({
     connectionString,
-    max: 10,
+    max: 5,
     idleTimeoutMillis: 20_000,
     connectionTimeoutMillis: 10_000,
   });
 }
 
 export const pool = globalForDb.pgPool ?? createPool();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.pgPool = pool;
-}
+globalForDb.pgPool = pool;
 
 export const db = drizzle(pool, { schema });
 export type Database = typeof db;
