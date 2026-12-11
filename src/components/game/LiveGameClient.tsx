@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Bell,
@@ -26,6 +27,7 @@ interface LiveGameClientProps {
 }
 
 export function LiveGameClient({ initialSnapshot }: LiveGameClientProps) {
+  const router = useRouter();
   const [snapshot, setSnapshot] = useState<LiveGameSnapshot>(initialSnapshot);
   const [nowMs, setNowMs] = useState<number>(() => Date.parse(initialSnapshot.serverNow));
   const [buzzing, setBuzzing] = useState(false);
@@ -33,6 +35,9 @@ export function LiveGameClient({ initialSnapshot }: LiveGameClientProps) {
   const [controlBusy, setControlBusy] = useState(false);
   const [controlError, setControlError] = useState<string | null>(null);
   const [isTabHidden, setIsTabHidden] = useState(false);
+  const [replayRoundId, setReplayRoundId] = useState<string>(
+    initialSnapshot.rounds[0]?.id ?? "",
+  );
 
   const clockOffsetRef = useRef<number>(0);
   const pollAbortRef = useRef<AbortController | null>(null);
@@ -224,6 +229,26 @@ export function LiveGameClient({ initialSnapshot }: LiveGameClientProps) {
     }
   }
 
+  async function handleReplayRound(roundId?: string) {
+    setControlBusy(true);
+    setControlError(null);
+    try {
+      const res = await fetch(`/api/games/${snapshot.game.id}/replay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(roundId ? { roundId } : {}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setControlError(data.error ?? "Failed to start replay");
+      } else if (data.game?.id) {
+        router.push(`/games/${data.game.id}/play`);
+      }
+    } finally {
+      setControlBusy(false);
+    }
+  }
+
   async function startFinalRound() {
     setControlBusy(true);
     setControlError(null);
@@ -307,16 +332,22 @@ export function LiveGameClient({ initialSnapshot }: LiveGameClientProps) {
                   Launch Final Round
                 </button>
               )}
+            </>
+          )}
+
+          {isGM &&
+            (snapshot.game.status === "in_progress" ||
+              snapshot.game.status === "final_round") && (
               <button
                 type="button"
                 disabled={controlBusy}
                 onClick={() => sendControl({ action: "complete_game" })}
-                className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25 transition cursor-pointer"
               >
-                End Game
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Complete Game
               </button>
-            </>
-          )}
+            )}
         </div>
       </div>
 
@@ -415,6 +446,7 @@ export function LiveGameClient({ initialSnapshot }: LiveGameClientProps) {
                               );
                             }
                             const isAvailable = q.status === "available";
+                            const isAnswered = q.status === "answered";
                             return (
                               <button
                                 key={q.id}
@@ -428,14 +460,32 @@ export function LiveGameClient({ initialSnapshot }: LiveGameClientProps) {
                                     ? isGM
                                       ? "border-blue-700 bg-blue-900/80 text-amber-300 hover:bg-blue-800 hover:scale-[1.02] cursor-pointer shadow-lg"
                                       : "border-blue-800/80 bg-blue-900/75 text-amber-300"
-                                    : "border-slate-900 bg-slate-950/60 text-slate-700"
+                                    : isAnswered
+                                      ? "border-blue-800/40 bg-blue-950/45 text-amber-300/40"
+                                      : "border-slate-900 bg-slate-950/60 text-slate-700"
                                 }`}
                               >
-                                {isAvailable ? tier : ""}
-                                {isGM && isAvailable && q.resolvedDoublePoints && (
+                                {isAvailable ? (
+                                  tier
+                                ) : isAnswered ? (
+                                  <span className="line-through decoration-2 decoration-amber-300/60">
+                                    {tier}
+                                  </span>
+                                ) : (
+                                  ""
+                                )}
+                                {((isGM && isAvailable) || isAnswered) && q.resolvedDoublePoints && (
                                   <span
-                                    className="absolute right-1.5 top-1.5 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-300"
-                                    title="Double-point question (hidden from players)"
+                                    className={`absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                      isAnswered
+                                        ? "bg-amber-400/10 text-amber-300/40 line-through"
+                                        : "bg-amber-400/20 text-amber-300"
+                                    }`}
+                                    title={
+                                      isAnswered
+                                        ? "Double-point question (answered)"
+                                        : "Double-point question (hidden from players)"
+                                    }
                                   >
                                     2x
                                   </span>
@@ -697,6 +747,51 @@ export function LiveGameClient({ initialSnapshot }: LiveGameClientProps) {
                         </span>
                       </div>
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {isGM && snapshot.rounds.length > 0 && (
+                <div className="mx-auto max-w-xl rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-left space-y-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                      Replay a Round
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Starts a brand-new game from scratch with all questions reset, while keeping
+                      this game&apos;s leaderboard intact for historical reference.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {snapshot.rounds.length > 1 && (
+                      <select
+                        value={replayRoundId}
+                        onChange={(e) => setReplayRoundId(e.target.value)}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+                      >
+                        {snapshot.rounds.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.title}
+                          </option>
+                        ))}
+                        <option value="all">All Rounds</option>
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      disabled={controlBusy}
+                      onClick={() =>
+                        handleReplayRound(
+                          snapshot.rounds.length > 1 && replayRoundId !== "all"
+                            ? replayRoundId
+                            : undefined,
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-50 transition cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Replay Round (New Game)
+                    </button>
                   </div>
                 </div>
               )}

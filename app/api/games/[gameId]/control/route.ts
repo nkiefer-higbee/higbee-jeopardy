@@ -401,6 +401,11 @@ export async function POST(
             })
             .where(eq(activeQuestionState.gameId, gameId));
 
+          await tx
+            .update(rounds)
+            .set({ status: "completed" })
+            .where(and(eq(rounds.gameId, gameId), eq(rounds.status, "active")));
+
           await resetParticipantsToLowPoll();
           await bumpVersion({ status: "completed" });
           break;

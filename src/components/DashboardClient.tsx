@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Play, Pencil, KeyRound, Trophy, Clock } from "lucide-react";
+import { Plus, Play, Pencil, KeyRound, Trophy, Clock, CheckCircle2, RotateCcw } from "lucide-react";
 import type { GameStatus, UserRole } from "@/src/db/schema";
 
 export interface DashboardGame {
@@ -50,6 +50,42 @@ export function DashboardClient({
   const [joinCode, setJoinCode] = useState("");
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [busyGameId, setBusyGameId] = useState<string | null>(null);
+
+  async function handleCompleteGame(gameId: string) {
+    setBusyGameId(gameId);
+    try {
+      const res = await fetch(`/api/games/${gameId}/control`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "complete_game" }),
+      });
+      if (res.ok) {
+        setOwnedGames((prev) =>
+          prev.map((g) => (g.id === gameId ? { ...g, status: "completed" } : g)),
+        );
+      }
+    } finally {
+      setBusyGameId(null);
+    }
+  }
+
+  async function handleReplayGame(gameId: string) {
+    setBusyGameId(gameId);
+    try {
+      const res = await fetch(`/api/games/${gameId}/replay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (res.ok && data.game?.id) {
+        router.push(`/games/${data.game.id}/play`);
+      }
+    } finally {
+      setBusyGameId(null);
+    }
+  }
 
   async function handleCreateGame(e: React.FormEvent) {
     e.preventDefault();
@@ -290,7 +326,7 @@ export function DashboardClient({
                     </div>
                   </div>
 
-                  <div className="mt-5 flex items-center gap-2">
+                  <div className="mt-5 flex flex-wrap items-center gap-2">
                     <Link
                       href={`/games/${game.id}/edit`}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 transition"
@@ -303,8 +339,31 @@ export function DashboardClient({
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 transition"
                     >
                       <Play className="h-3.5 w-3.5" />
-                      Host Room
+                      {game.status === "completed" ? "Results" : "Host Room"}
                     </Link>
+                    {(game.status === "in_progress" || game.status === "final_round") && (
+                      <button
+                        type="button"
+                        disabled={busyGameId === game.id}
+                        onClick={() => handleCompleteGame(game.id)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50 transition cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Complete Game
+                      </button>
+                    )}
+                    {game.status === "completed" && (
+                      <button
+                        type="button"
+                        disabled={busyGameId === game.id}
+                        onClick={() => handleReplayGame(game.id)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-50 transition cursor-pointer"
+                        title="Creates a fresh replay game while keeping this game's leaderboard intact"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Replay (New Game)
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
