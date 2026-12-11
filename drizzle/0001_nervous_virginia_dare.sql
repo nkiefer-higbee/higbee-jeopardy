@@ -1,0 +1,1 @@
+ALTER TABLE "questions" ADD COLUMN "double_placement" text DEFAULT 'fixed' NOT NULL;
